@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, XCircle, Clock, DollarSign, Plus, Trash2, Edit2, Home, Users, Star, Sparkles, Lock, Unlock } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, DollarSign, Plus, Trash2, Edit2, Users, Lock, } from 'lucide-react';
 import './App.css';
 import StitchIcon from './stitch.png';
 import OtterIcon from './otter2.png';
+import {getKids, getChores, addChore, updateChore, deleteChore, addCompletion, updateCompletion, getParentPin, updateParentPin } from "./dataservice";
+
 
 //Theme configurations for each kid 
 const KID_THEMES = {
@@ -14,7 +16,7 @@ const KID_THEMES = {
     accentColor: 'text-blue-600',
     icon: OtterIcon,
     emoji: '🦦',
-    pattern: 'waves' // waves pattern for water theme
+    pattern: 'waves'
   },
   lily: {
     name: 'Lily',
@@ -24,12 +26,9 @@ const KID_THEMES = {
     accentColor: 'text-purple-600',
     icon: StitchIcon,
     emoji: '🌺',
-    pattern: 'tropical' //tropical/island theme for Stitch
+    pattern: 'tropical'
   }
 };
-
-//Default parent PIN 
-const DEFAULT_PARENT_PIN = '1234';
 
 //Decorative background patterns
 const BackgroundPattern = ({ pattern, className = '' }) => {
@@ -76,7 +75,6 @@ export default function ChoreTracker() {
   };
 
   const [view, setView] = useState('select');
-  const [chores, setChores] = useState([]);
   const [completions, setCompletions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingChore, setEditingChore] = useState(null);
@@ -89,79 +87,37 @@ export default function ChoreTracker() {
   const [showPinSettings, setShowPinSettings] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [kids, setKids] = useState([]);
+  const [chores, setChores] = useState([]);
 
-  const kids = [
-    { id: 'nicky', ...KID_THEMES.nicky },
-    { id: 'lily', ...KID_THEMES.lily }
-  ];
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
+useEffect(() => {
+  async function fetchData() {
     try {
-      const choresResult = await window.storage.get('chores');
-      const completionsResult = await window.storage.get('completions');
-      const pinResult = await window.storage.get('parent_pin');
-      
-      if (pinResult) {
-        setParentPin(pinResult.value);
-      } else {
-        // Set default PIN
-        setParentPin(DEFAULT_PARENT_PIN);
-        await window.storage.set('parent_pin', DEFAULT_PARENT_PIN);
-      }
-      
-      if (choresResult) {
-        setChores(JSON.parse(choresResult.value));
-      } else {
-        const defaultChores = [
-          { id: '1', title: 'Clean the bathroom', amount: 2.00 },
-          { id: '2', title: 'Pick up dog toys from outside', amount: 1.00 },
-          { id: '3', title: 'Wipe down the coffee table', amount: 0.50 },
-          { id: '4', title: 'Clean bedroom', amount: 1.50 }
-        ];
-        setChores(defaultChores);
-        await window.storage.set('chores', JSON.stringify(defaultChores));
-      }
-      
-      if (completionsResult) {
-        setCompletions(JSON.parse(completionsResult.value));
-      }
+      const kidsData = await getKids();
+      const choresData = await getChores();
+      const pin = await getParentPin();
+
+      const kidsWithIcons = kidsData.map(kid => {
+      const themeKey = kid.name.toLowerCase();
+        return {
+            ...kid,
+            icon: KID_THEMES[themeKey]?.icon || StitchIcon
+          };
+        });
+
+      setKids(kidsWithIcons);
+      setChores(choresData);
+      setParentPin(pin);
+      setLoading(false);
     } catch (error) {
-      console.error('Error loading data:', error);
-    } finally {
+      console.error("Error fetching data:", error);
       setLoading(false);
     }
-  };
+  }
 
-  const saveChores = async (updatedChores) => {
-    try {
-      await window.storage.set('chores', JSON.stringify(updatedChores));
-      setChores(updatedChores);
-    } catch (error) {
-      console.error('Error saving chores:', error);
-    }
-  };
-
-  const saveCompletions = async (updatedCompletions) => {
-    try {
-      await window.storage.set('completions', JSON.stringify(updatedCompletions));
-      setCompletions(updatedCompletions);
-    } catch (error) {
-      console.error('Error saving completions:', error);
-    }
-  };
-
-  const updateParentPin = async (newPin) => {
-    try {
-      await window.storage.set('parent_pin', newPin);
-      setParentPin(newPin);
-    } catch (error) {
-      console.error('Error updating PIN:', error);
-    }
-  };
+  fetchData();
+}, []);
 
   const handleParentAccess = () => {
     setShowPinPrompt(true);
@@ -188,61 +144,89 @@ export default function ChoreTracker() {
     }
   };
 
+  const handlePinChange = async () => {
+  if (newPin && newPin === confirmPin) {
+    await updateParentPin(newPin);
+    setParentPin(newPin);
+    setNewPin('');
+    setConfirmPin('');
+    setShowPinSettings(false);
+    alert('PIN updated successfully!');
+  } else {
+    alert('PINs do not match!');
+  }
+};
+
+
   const logout = () => {
     setIsParentAuthenticated(false);
     setView('select');
   };
 
-  const addChore = async () => {
-    if (newChore.title && newChore.amount) {
-      const chore = {
-        id: Date.now().toString(),
-        title: newChore.title,
-        amount: parseFloat(newChore.amount)
-      };
-      await saveChores([...chores, chore]);
-      setNewChore({ title: '', amount: '' });
-    }
+const addChoreHandler = async () => {
+  if (newChore.title && newChore.amount) {
+    const savedChore = await addChore({
+      title: newChore.title,
+      amount: parseFloat(newChore.amount)
+    });
+    setChores([...chores, savedChore]);
+    setNewChore({ title: '', amount: '' });
+  }
+};
+
+
+const deleteChoreHandler = async (id) => {
+  await deleteChore(id);
+  setChores(chores.filter(c => c.id !== id));
+};
+
+
+  const updateChoreHandler = async () => {
+  if (editingChore) {
+    const updatedChore = await updateChore(editingChore.id, {
+      title: editingChore.title,
+      amount: parseFloat(editingChore.amount)
+    });
+    setChores(chores.map(c => c.id === updatedChore.id ? updatedChore : c));
+    setEditingChore(null);
+  }
+};
+
+
+const requestApprovalHandler = async (kidId, choreId) => {
+  if (!kidId || !choreId) {
+    console.error('Cannot create completion, missing kidId or choreId');
+    return;
+  }
+
+  const completion = {
+    kidId,
+    choreId,
+    status: 'pending',
+    timestamp: new Date().toISOString(),
   };
 
-  const deleteChore = async (id) => {
-    await saveChores(chores.filter(c => c.id !== id));
-  };
+  await addCompletion(completion);
+};
 
-  const updateChore = async () => {
-    if (editingChore) {
-      await saveChores(chores.map(c => 
-        c.id === editingChore.id ? editingChore : c
-      ));
-      setEditingChore(null);
-    }
-  };
+  const handleApprovalHandler = async (completionId, approved) => {
+  const updatedCompletion = await updateCompletion(completionId, {
+    status: approved ? 'approved' : 'rejected'
+  });
+  setCompletions(
+    completions.map(c => c.id === updatedCompletion.id ? updatedCompletion : c)
+  );
+};
 
-  const requestApproval = async (kidId, choreId) => {
-    const completion = {
-      id: Date.now().toString(),
-      kidId,
-      choreId,
-      status: 'pending',
-      timestamp: new Date().toISOString()
-    };
-    await saveCompletions([...completions, completion]);
-  };
+ const getKidEarnings = (kidId) => {
+  return completions
+    .filter(c => c.kidId === kidId && c.status === 'approved')
+    .reduce((sum, c) => {
+      const chore = chores.find(ch => ch.id === c.choreId);
+      return sum + (chore?.amount ?? 0);
+    }, 0);
+};
 
-  const handleApproval = async (completionId, approved) => {
-    await saveCompletions(completions.map(c => 
-      c.id === completionId ? { ...c, status: approved ? 'approved' : 'rejected' } : c
-    ));
-  };
-
-  const getKidEarnings = (kidId) => {
-    return completions
-      .filter(c => c.kidId === kidId && c.status === 'approved')
-      .reduce((sum, c) => {
-        const chore = chores.find(ch => ch.id === c.choreId);
-        return sum + (chore?.amount || 0);
-      }, 0);
-  };
 
   const getPendingForKid = (kidId) => {
     return completions.filter(c => c.kidId === kidId && c.status === 'pending');
@@ -259,7 +243,7 @@ export default function ChoreTracker() {
     );
   }
 
-  // PIN Prompt Modal
+  //PIN Prompt Modal
   if (showPinPrompt) {
     return (
       <div className="min-h-screen p-4 flex items-center justify-center" style={gradients.purple}>
@@ -365,7 +349,7 @@ export default function ChoreTracker() {
                   <div className="text-left">
                     <div className="text-2xl font-bold text-gray-800">{kid.name}</div>
                     <div className="text-lg font-semibold text-green-600">
-                      ${getKidEarnings(kid.id).toFixed(2)} earned
+
                     </div>
                   </div>
                 </div>
@@ -377,7 +361,7 @@ export default function ChoreTracker() {
     );
   }
 
-  // Parent View
+  //Parent View
   if (view === 'parent' && isParentAuthenticated) {
     const pendingApprovals = completions.filter(c => c.status === 'pending');
     
@@ -503,18 +487,18 @@ export default function ChoreTracker() {
                         <div>
                           <p className="font-bold text-lg text-gray-800">{kid?.name}</p>
                           <p className="text-gray-700">{chore?.title}</p>
-                          <p className="text-green-600 font-bold text-xl">${chore?.amount.toFixed(2)}</p>
+                          <p className="text-green-600 font-bold text-xl">${chore?.amount ? chore.amount.toFixed(2) : '0.00'}</p>
                         </div>
                       </div>
                       <div className="flex gap-3">
                         <button
-                          onClick={() => handleApproval(completion.id, true)}
+                          onClick={() => handleApprovalHandler(completion.id, true)}
                           className="bg-gradient-to-r from-green-500 to-green-600 text-white p-3 rounded-xl hover:from-green-600 hover:to-green-700 transition-all shadow-lg hover:shadow-xl transform hover:scale-105"
                         >
                           <CheckCircle size={28} />
                         </button>
                         <button
-                          onClick={() => handleApproval(completion.id, false)}
+                          onClick={() => handleApprovalHandler(completion.id, false)}
                           className="bg-gradient-to-r from-red-500 to-red-600 text-white p-3 rounded-xl hover:from-red-600 hover:to-red-700 transition-all shadow-lg hover:shadow-xl transform hover:scale-105"
                         >
                           <XCircle size={28} />
@@ -539,7 +523,7 @@ export default function ChoreTracker() {
                   type="text"
                   placeholder="Chore name"
                   value={newChore.title}
-                  onChange={(e) => setNewChore({...newChore, title: e.target.value})}
+                  onChange={(e) => addChoreHandler({...newChore, title: e.target.value})}
                   className="flex-1 p-3 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
                 />
                 <input
@@ -580,7 +564,7 @@ export default function ChoreTracker() {
                         className="w-32 p-3 border-2 border-gray-300 rounded-lg mr-3 focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                       />
                       <button
-                        onClick={updateChore}
+                        onClick={updateChoreHandler}
                         className="bg-gradient-to-r from-green-500 to-green-600 text-white px-5 py-3 rounded-lg hover:from-green-600 hover:to-green-700 font-semibold shadow-lg"
                       >
                         Save
@@ -590,7 +574,7 @@ export default function ChoreTracker() {
                     <>
                       <div>
                         <p className="font-semibold text-lg text-gray-800">{chore.title}</p>
-                        <p className="text-green-600 font-bold text-xl">${chore.amount.toFixed(2)}</p>
+                        <p className="text-green-600 font-bold text-xl">${chore?.amount ? chore.amount.toFixed(2) : '0.00'}</p>
                       </div>
                       <div className="flex gap-2">
                         <button
@@ -600,7 +584,7 @@ export default function ChoreTracker() {
                           <Edit2 size={24} />
                         </button>
                         <button
-                          onClick={() => deleteChore(chore.id)}
+                          onClick={() => deleteChoreHandler(chore.id)}
                           className="text-red-600 p-3 hover:bg-red-50 rounded-lg transition-all"
                         >
                           <Trash2 size={24} />
@@ -642,7 +626,7 @@ export default function ChoreTracker() {
           </div>
           <button
             onClick={() => setView('select')}
-            className="bg-white bg-opacity-30 backdrop-blur-sm text-white px-6 py-3 rounded-xl hover:bg-opacity-40 transition-all shadow-lg font-semibold border-2 border-white border-opacity-40"
+            className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6 py-3 rounded-2xl shadow-lg hover:from-indigo-600 hover:to-purple-600 hover:scale-105 transition-all font-semibold flex items-center gap-2"
           >
             ← Back
           </button>
@@ -683,7 +667,7 @@ export default function ChoreTracker() {
                     <Clock className="text-yellow-600" size={24} />
                     <div className="flex-1">
                       <p className="font-semibold text-gray-800">{chore?.title}</p>
-                      <p className="text-green-600 font-bold">${chore?.amount.toFixed(2)}</p>
+                      <p className="text-green-600 font-bold">${chore?.amount ? chore.amount.toFixed(2) : '0.00'}</p>
                     </div>
                   </div>
                 );
@@ -708,11 +692,11 @@ export default function ChoreTracker() {
                       <h3 className="font-bold text-2xl text-gray-800 mb-2">{chore.title}</h3>
                       <div className="flex items-center gap-2">
                         <DollarSign className="text-green-600" size={28} />
-                        <p className="text-3xl font-bold text-green-600">{chore.amount.toFixed(2)}</p>
+                        <p className="text-3xl font-bold text-green-600">{chore?.amount ? chore.amount.toFixed(2) : '0.00'}</p>
                       </div>
                     </div>
                     <button
-                      onClick={() => requestApproval(view, chore.id)}
+                      onClick={() => requestApprovalHandler(view, chore.id)}
                       disabled={alreadyPending}
                       className={`px-8 py-4 rounded-xl font-bold text-lg shadow-lg transition-all transform ${
                         alreadyPending
